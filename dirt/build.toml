@@ -1,0 +1,9 @@
+# build.toml dla dirt
+#
+# Parser build.toml w hpm jest płaski (tablice w jednej linii, polecenia bez przecinków)
+# - cała logika jest w scripts/build-dirt.sh (pobiera wren-package z tagu v0.2.0 + launcher).
+# Potrzebne: git (deb_deps w info.hk), dostęp do github.com (sandbox.network => true).
+
+type = "build"
+commands = ["sh scripts/build-dirt.sh _install"]
+output = "_install"
