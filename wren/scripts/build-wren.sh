@@ -30,10 +30,22 @@ for tool in git make gcc; do
   command -v "$tool" >/dev/null 2>&1 || { echo "build-wren: brak '$tool' w PATH" >&2; exit 1; }
 done
 
+
+# sudo tylko, gdy KTÓRYKOLWIEK katalog docelowy nie jest zapisywalny (na runnerach GitHub
+# /usr/local/bin jest zapisywalny, a /usr/local/lib nie - sprawdzenie samego bin/ nie wystarcza).
+need_sudo() {
+  for target in "$@"; do
+    probe="$target"
+    while [ ! -e "$probe" ] && [ "$probe" != "/" ]; do probe=$(dirname "$probe"); done
+    [ -w "$probe" ] || return 0
+  done
+  return 1
+}
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-git clone -q https://github.com/joshgoebel/wren-console.git "$tmp/wren-console"
+git -c advice.detachedHead=false clone -q https://github.com/joshgoebel/wren-console.git "$tmp/wren-console"
 cd "$tmp/wren-console"
 git checkout -q "$CONSOLE_COMMIT"
 git clone -q https://github.com/joshgoebel/wren-essentials.git deps/wren-essentials
@@ -54,10 +66,12 @@ if [ "$mode" = stage ]; then
   install -m 755 "$bin" "$dest/bin/wrenc"
   echo "build-wren: zainstalowano w $dest/bin ($("$dest/bin/wren" -v))"
 else
-  # sudo tylko wtedy, gdy najbliższy istniejący katalog nadrzędny nie jest zapisywalny
-  probe="$dest/bin"
-  while [ ! -e "$probe" ] && [ "$probe" != "/" ]; do probe=$(dirname "$probe"); done
-  if [ -w "$probe" ]; then SUDO=""; else SUDO="sudo"; fi
+  if need_sudo "$dest/bin"; then
+    command -v sudo >/dev/null 2>&1 || { echo "build-wren: brak uprawnień do $dest, a 'sudo' nie jest dostępne" >&2; exit 1; }
+    SUDO="sudo"
+  else
+    SUDO=""
+  fi
   $SUDO install -Dm755 "$bin" "$dest/bin/wren"
   $SUDO install -Dm755 "$bin" "$dest/bin/wrenc"
   echo "Zainstalowano: $dest/bin/wren ($("$dest/bin/wren" -v))"
