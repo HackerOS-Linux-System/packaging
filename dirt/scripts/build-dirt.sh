@@ -22,10 +22,21 @@ fi
 
 command -v git >/dev/null 2>&1 || { echo "build-dirt: brak 'git' w PATH" >&2; exit 1; }
 
+# sudo tylko, gdy KTÓRYKOLWIEK katalog docelowy nie jest zapisywalny (na runnerach GitHub
+# /usr/local/bin jest zapisywalny, a /usr/local/lib nie - sprawdzenie samego bin/ nie wystarcza).
+need_sudo() {
+  for target in "$@"; do
+    probe="$target"
+    while [ ! -e "$probe" ] && [ "$probe" != "/" ]; do probe=$(dirname "$probe"); done
+    [ -w "$probe" ] || return 0
+  done
+  return 1
+}
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-git clone -q --depth 1 --branch "$TAG" "$URL" "$tmp/wren-package"
+git -c advice.detachedHead=false clone -q --depth 1 --branch "$TAG" "$URL" "$tmp/wren-package"
 sha=$(git -C "$tmp/wren-package" rev-parse --short HEAD)
 [ -f "$tmp/wren-package/wren-package.wren" ] || { echo "build-dirt: brak wren-package.wren w $TAG" >&2; exit 1; }
 
@@ -33,7 +44,7 @@ sha=$(git -C "$tmp/wren-package" rev-parse --short HEAD)
 out="$tmp/out"
 mkdir -p "$out/bin" "$out/lib/dirt/wren-package"
 for f in wren-package.wren LICENSE README.md CHANGELOG.md; do
-  [ -f "$tmp/wren-package/$f" ] && cp "$tmp/wren-package/$f" "$out/lib/dirt/wren-package/$f"
+  if [ -f "$tmp/wren-package/$f" ]; then cp "$tmp/wren-package/$f" "$out/lib/dirt/wren-package/$f"; fi
 done
 printf '%s\n' "${TAG#v}" > "$out/lib/dirt/wren-package/VERSION"
 cat "$here/VERSION" > "$out/lib/dirt/VERSION"
@@ -44,9 +55,13 @@ if [ "$mode" = stage ]; then
   cp -R "$out/." "$dest/"
   echo "build-dirt: wren-package $TAG ($sha) -> $dest"
 else
-  probe="$dest/bin"
-  while [ ! -e "$probe" ] && [ "$probe" != "/" ]; do probe=$(dirname "$probe"); done
-  if [ -w "$probe" ]; then SUDO=""; else SUDO="sudo"; fi
+  # cele zapisu: bin/, lib/ i (jeśli już jest) lib/dirt z poprzedniej instalacji
+  if need_sudo "$dest/bin" "$dest/lib" "$dest/lib/dirt"; then
+    command -v sudo >/dev/null 2>&1 || { echo "build-dirt: brak uprawnień do $dest, a 'sudo' nie jest dostępne" >&2; exit 1; }
+    SUDO="sudo"
+  else
+    SUDO=""
+  fi
   $SUDO mkdir -p "$dest/bin" "$dest/lib"
   $SUDO rm -rf "$dest/lib/dirt"
   $SUDO cp -R "$out/lib/dirt" "$dest/lib/dirt"
