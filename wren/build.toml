@@ -1,0 +1,9 @@
+# build.toml dla wren
+#
+# Parser build.toml w hpm jest płaski (tablice w jednej linii, polecenia bez
+# przecinków) - cała logika jest w scripts/build-wren.sh. Zależności budowania
+# (git, make, gcc) deklaruje info.hk ([build] deb_deps).
+
+type = "build"
+commands = ["sh scripts/build-wren.sh _install"]
+output = "_install"
