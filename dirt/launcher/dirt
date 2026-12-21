@@ -1,0 +1,95 @@
+#!/bin/sh
+# dirt — cienki launcher dla wren-package (https://github.com/joshgoebel/wren-package).
+#
+# wren-package to biblioteka, nie program: zależności projektu opisuje `package.wren`
+# (klasa Package is WrenPackage), a instaluje je `wren package.wren install`.
+# Ten launcher tylko:
+#   1. znajduje interpreter `wren` (wren-console),
+#   2. podpina wren-package pod ./wren_modules/wren-package (symlink do kopii z
+#      pakietu), żeby `import "wren-package"` działało w KAŻDYM katalogu — upstream
+#      zaleca klon do ~/wren_modules, co nie działa dla projektów poza $HOME (kontenery CI),
+#   3. uruchamia package.wren.
+#
+#   dirt install        zainstaluj zależności z ./package.wren do ./wren_modules/
+#   dirt [list]         pokaż zależności
+#   dirt init [nazwa]   utwórz szkielet package.wren (+ wpis w .gitignore)
+#   dirt version        wersje launchera i wren-package
+#
+# Zmienne: DIRT_WREN (interpreter), DIRT_PACKAGE (plik zamiast package.wren).
+set -eu
+
+self=$(readlink -f "$0")
+root=$(dirname "$self")/..
+lib="$root/lib/dirt"
+pkg="${DIRT_PACKAGE:-package.wren}"
+
+die() { echo "dirt: $*" >&2; exit "${2:-1}"; }
+
+find_wren() {
+  if [ -n "${DIRT_WREN:-}" ]; then echo "$DIRT_WREN"; return; fi
+  for c in "$(command -v wren 2>/dev/null || true)" /usr/local/bin/wren /usr/bin/wren "${HOME:-/nonexistent}/.local/bin/wren"; do
+    if [ -n "$c" ] && [ -x "$c" ]; then echo "$c"; return; fi
+  done
+  return 1
+}
+
+link_wren_package() {
+  mkdir -p wren_modules
+  target="$lib/wren-package"
+  if [ -L wren_modules/wren-package ] || [ ! -e wren_modules/wren-package ]; then
+    ln -sfn "$target" wren_modules/wren-package
+  fi
+}
+
+usage() {
+  cat <<'USAGE'
+Użycie: dirt <polecenie>
+
+  install        zainstaluj zależności z package.wren do wren_modules/
+  list           pokaż zależności (domyślne)
+  init [nazwa]   utwórz szkielet package.wren
+  version        wersje dirt i wren-package
+
+Uwagi (wren-package v0.2.0): brak lockfile i zależności przechodnich; zainstalowany
+pakiet jest pomijany ("already installed") — aby zmienić wersję, usuń wren_modules/<nazwa>.
+Po nieudanej instalacji (np. zły tag) usuń wren_modules/<nazwa> przed ponowną próbą.
+USAGE
+}
+
+cmd="${1:-list}"
+case "$cmd" in
+  help|-h|--help) usage; exit 0 ;;
+  version|-v|--version)
+    echo "dirt $(cat "$lib/VERSION" 2>/dev/null || echo '?')  (wren-package $(cat "$lib/wren-package/VERSION" 2>/dev/null || echo '?'))"
+    exit 0 ;;
+  init)
+    name="${2:-$(basename "$PWD")}"
+    [ ! -e "$pkg" ] || die "$pkg już istnieje"
+    cat > "$pkg" <<TEMPLATE
+import "wren-package" for WrenPackage, Dependency
+
+class Package is WrenPackage {
+  construct new() {}
+  name { "$name" }
+  dependencies {
+    return [
+      // Dependency.new("nazwa", "tag-lub-HEAD-lub-sha", "https://github.com/owner/repo.git")
+      Dependency.new("std", "HEAD", "https://github.com/HackerOS-Linux-System/wren-std.git")
+    ]
+  }
+}
+
+Package.new().default()
+TEMPLATE
+    if ! grep -qx 'wren_modules/' .gitignore 2>/dev/null; then echo 'wren_modules/' >> .gitignore; fi
+    echo "dirt: utworzono $pkg"
+    exit 0 ;;
+  install|list) ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+[ -f "$pkg" ] || die "brak $pkg w $PWD (dirt init)"
+wren=$(find_wren) || die "nie znaleziono interpretera 'wren' (hpm install wren; albo ustaw DIRT_WREN)" 127
+link_wren_package
+if [ "$cmd" = install ]; then exec "$wren" "$pkg" install; fi
+exec "$wren" "$pkg"
