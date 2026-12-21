@@ -51,6 +51,32 @@ check "install po zmianie tagu (v2.0.0)" "$DIRT" install
 [ "$("$DIRT_WREN" t.wren 2>&1)" = "2.0 util" ] && ok "wersja 2.0 po reinstalacji" || bad "wersja 2.0"
 sed -i 's/"v2.0.0"/"v9.9.9"/' package.wren; rm -rf wren_modules/std
 expect_fail "zły tag kończy się błędem" "$DIRT" install
+
+# konwencja install.wren: pakiet z src/ + install.wren, który układa moduły płasko
+mkdir -p "$tmp/repos/layered/src" "$tmp/proj2" && ( cd "$tmp/repos/layered" && git init -q
+  echo 'class Layered { static hi { "layered-ok" } }' > src/layered.wren
+  cat > install.wren <<'WREN'
+import "io" for File
+import "os" for Process
+var here = Process.allArguments[1][0...(Process.allArguments[1].count - "install.wren".count)]
+File.create(here + "layered.wren") {|f| f.writeBytes(File.read(here + "src/layered.wren")) }
+WREN
+  $G add -A && $G commit -qm layered && git tag v1.0.0 )
+cd "$tmp/proj2" || exit 1
+cat > package.wren <<PKG
+import "wren-package" for WrenPackage, Dependency
+class Package is WrenPackage {
+  construct new() {}
+  name { "proj2" }
+  dependencies { [Dependency.new("layered", "v1.0.0", "$tmp/repos/layered")] }
+}
+Package.new().default()
+PKG
+echo 'import "layered/layered" for Layered
+System.print(Layered.hi)' > t.wren
+check "install uruchamia install.wren zależności" "$DIRT" install
+grep -q "\[hook\]" "$tmp/out" && ok "launcher zgłosił uruchomienie hooka" || bad "brak komunikatu o hooku"
+[ "$("$DIRT_WREN" t.wren 2>&1)" = "layered-ok" ] && ok "import po hooku działa (układ src/ -> płasko)" || bad "import po hooku"
 expect_fail "nieznane polecenie" "$DIRT" frobnicate
 
 echo; [ "$fail" -eq 0 ] && echo "dirt e2e: OK" || { echo "dirt e2e: $fail błędów"; exit 1; }
