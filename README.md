@@ -1,89 +1,61 @@
-# hpm package: `cosmic`
+# packaging — pakiety hpm dla HackerOS
 
-Pakiet HPM dla **COSMIC** — natywnego dla Wayland środowiska graficznego
-tworzonego przez System76 (projekt "Epoch"), budowanego ze źródeł upstream
-[`github.com/pop-os/cosmic-epoch`](https://github.com/pop-os/cosmic-epoch).
+Trzy pakiety [hpm](https://github.com/HackerOS-Linux-System/HackerOS-Package-Manager), każdy w
+swoim katalogu (= jeden pakiet, `info.hk` w korzeniu katalogu):
 
-To repozytorium (folder `cosmic/`) jest samodzielnym pakietem HPM w formacie
-opisanym w głównym README projektu HackerOS-Package-Manager — to znaczy: żeby
-działało z `hpm install cosmic`, ten folder musi być swoim własnym
-repozytorium git (np. `https://github.com/<ty>/hpm-cosmic`), zarejestrowanym
-w `repo-list.json` / `repo.json`:
+| katalog | pakiet | co to jest |
+|---|---|---|
+| [`cosmic/`](cosmic/README.md) | `cosmic` | środowisko COSMIC (System76), budowane ze źródeł `cosmic-epoch` |
+| [`wren/`](wren/README.md) | `wren` | interpreter Wren (wren-console, pinowany commit) — następca `HackerOS/tools/wren/install-wren.sh` |
+| [`dirt/`](dirt/README.md) | `dirt` | **Dirt** = [wren-package](https://github.com/joshgoebel/wren-package) (menedżer pakietów dla Wren: `package.wren`, `wren_modules/`) + launcher `dirt` |
 
-```json
-{ "packages": { "cosmic": "https://github.com/<ty>/hpm-cosmic" } }
-```
-
-Do czasu wypchnięcia jako osobne repo możesz testować lokalnie bez rejestracji
-w indeksie:
+`hpm install` pobiera **repozytorium git pakietu**, więc żeby `hpm install wren dirt cosmic`
+działało, każdy katalog musi trafić do własnego repozytorium (np. `HackerOS-Linux-System/wren`,
+`.../dirt`, `.../cosmic`) i być wpisany do `repo/repo.json` w repozytorium hpm
+(w tym archiwum wpisy dla `wren` i `dirt` są już dodane). Do tego czasu każdy pakiet można
+testować lokalnie: `hpm dev ./wren`, `hpm dev ./dirt`, `hpm dev ./cosmic`.
 
 ```sh
-hpm dev ./cosmic
-hpm dev ./cosmic run cosmic-session
+hpm install wren dirt      # interpreter + menedżer pakietów
+dirt install               # w projekcie z package.wren: klonuje std do wren_modules/
 ```
 
-## Co to instaluje
+## Bez hpm (CI, kontenery)
 
-`build.toml` klonuje `cosmic-epoch` na tagu `epoch-1.4.0` (aktualne stabilne
-wydanie w chwili tworzenia tego pakietu — podbij tag gdy System76 wyda
-kolejną wersję) i buduje je komendami `just build` / `just install`
-udokumentowanymi w justfile tego projektu. Wynik trafia w całości do
-`~/.hackeros/hpm/store/cosmic/<wersja>/`:
+Skrypty pakietów działają samodzielnie — hpm uruchamia dokładnie te same:
 
-- `bin/cosmic-session`, `bin/cosmic-comp`, `bin/cosmic-panel`,
-  `bin/cosmic-launcher`, `bin/cosmic-files`, `bin/cosmic-settings`,
-  `bin/cosmic-app-library`, `bin/cosmic-bg`, `bin/cosmic-notifications`,
-  `bin/cosmic-osd`, `bin/cosmic-workspaces` (deklarowane w `info.hk` jako
-  osobne `bins.*`, więc każdy jest widoczny dla `hpm run cosmic <bin>`)
-- `share/...` — pliki `.desktop`, schematy GSettings, ikony poszczególnych
-  komponentów, tak jak instaluje je oficjalny `just install`.
+```sh
+git clone --depth 1 https://github.com/HackerOS-Linux-System/packaging.git
+sh packaging/wren/scripts/build-wren.sh --prefix /usr/local   # git + make + gcc, ~10 s
+sh packaging/dirt/scripts/build-dirt.sh --prefix /usr/local
+```
 
-Budowa to ~27 crate'ów Rust — licz się z 30-90+ minutami i kilkoma GB miejsca
-przy pierwszym `hpm install cosmic`, zależnie od sprzętu.
+## Format pakietu — ograniczenia, które tu uwzględniono
 
-## Dlaczego sandbox jest wyłączony (`sandbox.disabled => true`)
+Wynikają z kodu hpm (`source-code/`), a nie z domysłów:
 
-Wszystkie inne przykładowe pakiety w tym repo (sysforge, glyph-editor...) są
-uruchamiane w standardowym sandboxie hpm (namespaces + seccomp + Landlock).
-COSMIC **jest kompozytorem Wayland** — musi mieć bezpośredni dostęp do
-`/dev/dri`, przejąć sesję przez `logind`/`seatd`, otwierać gniazda
-Wayland/DBus systemowe itd. Odizolowanie tego w namespace'ach w praktyce
-uniemożliwiłoby mu narysowanie czegokolwiek na ekranie, więc pakiet jawnie
-wyłącza sandbox — to świadomy wyjątek, nie przeoczenie, i jest udokumentowany
-tutaj oraz w `info.hk`.
+* **Hooki tylko w Wren** (`hooks/*.wren`, moduł `hpm`; pliki `.sh` są odrzucane) i bez dostępu do
+  powłoki/`io`/`os`. Mogą pisać wyłącznie w katalogu pakietu (store), `/tmp` i ścieżkach z
+  `sandbox.filesystem` (literalnych — bez `~`/`$HOME`).
+* **`build.toml` ma płaski parser**: tablice w jednej linii, polecenia bez przecinków i bez
+  zagnieżdżonych cudzysłowów, brak obsługi sekcji `[env]`. Dlatego logika budowania siedzi w
+  `scripts/*.sh`, a `commands` to jedno proste polecenie.
+* `type = "build"`: polecenia idą w katalogu sklonowanego repo pakietu; `output` to katalog,
+  który trafia do `contents/`.
 
-`sandbox.network => true` jest potrzebne niezależnie od tego, bo sam krok
-budowania (`git clone` submodułów + pobieranie crate'ów przez cargo)
-wymaga sieci.
+## Testy
 
-## Integracja z ekranem logowania
+```sh
+packaging/dirt/tests/e2e.sh                                   # prawdziwy wren-package + lokalne repo git
+WREN_STD=../wren-std packaging/tests/hook-harness/run-hook.sh cosmic post-install  # hook z atrapą `hpm` (potrzebuje klonu wren-std)
+packaging/tests/hook-harness/run-hook.sh wren post-install <store>
+```
 
-`hpm` z założenia nigdy nie dotyka ścieżek systemowych bez `sudo` (patrz
-główne README: jedyny wyjątek to `hpm upgrade` samego hpm). Rejestracja
-sesji Wayland dla menedżerów logowania (GDM/SDDM/LightDM) normalnie wymaga
-pliku w `/usr/share/wayland-sessions/`, do którego hpm jako user nie ma
-dostępu — więc:
+Atrapa `hpm` (`tests/hook-harness/hpm/hpm.wren`) sprawdza składnię i logikę hooków; **nie** jest
+piaskownicą — politykę ścieżek egzekwuje dopiero prawdziwy hpm.
 
-1. Hook `post-install` zapisuje `cosmic.desktop` lokalnie w
-   `~/.local/share/wayland-sessions/` i wypisuje gotową komendę.
-2. Ty jednorazowo odpalasz:
-   ```sh
-   sudo cp ~/.local/share/wayland-sessions/cosmic.desktop /usr/share/wayland-sessions/
-   ```
-3. Od tego momentu COSMIC pojawia się jako opcja sesji na ekranie logowania.
+## Co zmieniono względem poprzedniej wersji tego archiwum
 
-Hook `pre-remove` sprząta lokalny plik automatycznie i przypomina o ręcznym
-usunięciu systemowej kopii, jeśli ją zrobiłeś/aś.
-
-## Znane ograniczenia tego pakietu
-
-- Tagi wydań `cosmic-epoch` (`epoch-X.Y.Z`) trzeba ręcznie podbijać w
-  `build.toml` przy nowych wersjach upstream — nie ma tu automatycznego
-  śledzenia najnowszego tagu.
-- Nazwy recept `just build` / `just install` pochodzą z justfile projektu w
-  chwili pisania tego pakietu; jeśli upstream je zmieni, zaktualizuj
-  `build.toml`.
-- To pierwsza, ręcznie utworzona wersja pakietu — nie testowana na realnym
-  sprzęcie w tym środowisku (brak dostępu do sieci/GPU tutaj), więc przed
-  użyciem produkcyjnym warto przejść przez `hpm dev ./cosmic` na docelowej
-  maszynie i dopasować listy `deb_deps` do swojej dystrybucji.
+Pakiet `cosmic` leżał w korzeniu — teraz jest w `cosmic/` i został naprawiony (szczegóły w
+[cosmic/README.md](cosmic/README.md)): hooki w Wren zamiast `.sh`, poprawny `build.toml`,
+poprawne wywołanie `just install`, spójna wersja. Dodano `wren/`, `dirt/` (opakowanie wren-package) i `tests/`.
