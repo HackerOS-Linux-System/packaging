@@ -1,0 +1,18 @@
+# build.toml dla cosmic
+#
+# UWAGA: parser build.toml w hpm jest PŁASKI (std -> toml): tablice muszą być w
+# jednej linii, a polecenia nie mogą zawierać przecinków ani zagnieżdżonych
+# cudzysłowów. Dlatego cała logika siedzi w scripts/build-cosmic.sh, a tu jest
+# jedno proste polecenie. Zależności budowania/uruchamiania są w info.hk
+# ([build] deb_deps / [runtime] deb_deps) - hpm czyta je stamtąd.
+#
+# sandbox.network musi być => true w info.hk (git clone submodułów + crate'y).
+#
+# Tag wydania zmieniasz w scripts/build-cosmic.sh (COSMIC_TAG) razem z `version`
+# w info.hk.
+
+type = "build"
+commands = ["sh scripts/build-cosmic.sh _install"]
+
+# `output` wskazuje KATALOG - hpm kopiuje całe drzewo (bin/, share/, ...) do contents/.
+output = "_install"
