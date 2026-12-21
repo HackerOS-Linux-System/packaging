@@ -45,7 +45,8 @@ usage() {
   cat <<'USAGE'
 Użycie: dirt <polecenie>
 
-  install        zainstaluj zależności z package.wren do wren_modules/
+  install        zainstaluj zależności z package.wren do wren_modules/, potem uruchom
+                 wren_modules/<pakiet>/install.wren każdego pakietu, który go ma
   list           pokaż zależności (domyślne)
   init [nazwa]   utwórz szkielet package.wren
   version        wersje dirt i wren-package
@@ -91,5 +92,16 @@ esac
 [ -f "$pkg" ] || die "brak $pkg w $PWD (dirt init)"
 wren=$(find_wren) || die "nie znaleziono interpretera 'wren' (hpm install wren; albo ustaw DIRT_WREN)" 127
 link_wren_package
-if [ "$cmd" = install ]; then exec "$wren" "$pkg" install; fi
+if [ "$cmd" = install ]; then
+  "$wren" "$pkg" install || exit $?
+  # Konwencja Dirta: pakiet, który ma wren_modules/<nazwa>/install.wren, dostaje go
+  # uruchomionego po instalacji (np. wren-std układa tak moduły z src/, żeby działało
+  # `import "std/<moduł>"`). Skrypty są idempotentne, więc kolejne `dirt install` są bezpieczne.
+  for hook in wren_modules/*/install.wren; do
+    [ -f "$hook" ] || continue
+    echo " - [hook] $hook"
+    "$wren" "$hook" || die "$hook zakończył się błędem" 1
+  done
+  exit 0
+fi
 exec "$wren" "$pkg"
