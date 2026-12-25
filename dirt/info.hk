@@ -1,10 +1,3 @@
-! dirt — menedżer pakietów dla Wren: wren-package (Josh Goebel) + launcher `dirt`
-! https://github.com/joshgoebel/wren-package  (MIT)
-! Pakiet pobiera wren-package z przypiętego tagu v0.2.0 (scripts/build-dirt.sh) i
-! dostarcza launcher `dirt install|list|init`.
-!
-! WAŻNE (format .hk): każda fizyczna linia musi zaczynać się od myślnika/ów.
-
 [metadata]
 -> name    => dirt
 -> version => 1.0.0
@@ -33,6 +26,8 @@
 [build]
 -> commands => ""
 -> deb_deps => "git, ca-certificates"
+-> rpm_deps => "git, ca-certificates"
 
 [runtime]
 -> deb_deps => "git, ca-certificates"
+-> rpm_deps => "git, ca-certificates"
