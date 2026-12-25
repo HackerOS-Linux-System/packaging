@@ -24,6 +24,7 @@
 [build]
 -> commands => ""
 -> deb_deps => "git, make, gcc, ca-certificates"
+-> rpm_deps => "git, make, gcc, ca-certificates"
 
 [runtime]
 -> deb_deps => ""
